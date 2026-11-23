@@ -1,6 +1,6 @@
-# OFS Expand – curve smoothing for OpenFunscripter
+# [OFS Expand] SmoothWave – curve smoothing
 
-A small Lua extension for **OpenFunscripter 3.x** that rounds the curve between actions
+A **Lua extension plugin for OpenFunscripter 3.x** that rounds the curve between actions
 by **inserting new points only**. Existing actions keep their time and position, so the
 script never loses amplitude or timing - you can smooth a section without rewriting it.
 
