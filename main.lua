@@ -196,12 +196,14 @@ local function buildPoints(a, b, addCount, scheme)
     return points
 end
 
--- plain snapshot of the action list, the container may grow while we add points
+-- plain value snapshot: actions[i] is a reference into the container, and
+-- adding points may reallocate it, so copy the fields while they are valid.
 local function snapshotActions(actions)
     local list = {}
     local n = #actions
     for i = 1, n do
-        list[i] = actions[i]
+        local a = actions[i]
+        list[i] = { at = a.at, pos = a.pos }
     end
     return list, n
 end
