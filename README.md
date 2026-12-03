@@ -27,7 +27,7 @@ script never loses amplitude or timing - you can smooth a section without rewrit
 
 ## Schemes
 
-Three curve shapes are available:
+Four curve shapes are available:
 
 - **A: Cosine S** – points spread evenly, position eased by a cosine. The roundest of the
   three.
@@ -35,6 +35,10 @@ Three curve shapes are available:
   This matches a plain 4-point stroke.
 - **C: Ease-in 20%** – a single point at 20%: rounded start, straight into the end. Good for
   a snappier feel.
+- **D: Through-points** – monotone cubic (Fritsch-Carlson) through the whole selected chain.
+  The curve passes through every original action with a continuous slope, so only real peaks
+  and troughs (and the edges of the run) come to rest; it never overshoots past the
+  neighbouring points.
 
 Defaults: **2 points per segment** (3 is plenty - more points make the curve denser, not
 automatically smoother), **max speed 600 pos/s**.
@@ -69,7 +73,7 @@ Then in OFS open **Extensions → SmoothWave → Enabled**, and **Show window**.
 ## Usage
 
 1. Select **at least two adjacent actions** in the timeline (a whole range is fine).
-2. Pick a scheme (A / B / C).
+2. Pick a scheme (A / B / C / D).
 3. Optionally press **Measure smoothed speed** - it shows the peak speed the curve would
    need.
 4. Press **Smooth**. The status line reports how many points were inserted, how many
@@ -85,6 +89,8 @@ For every pair of adjacent selected actions `(a, b)`:
   - A: `s = k/(N+1)`, `position = a + (b-a) * (1 - cos(pi*s)) / 2`
   - B: `s` spread over 20%–80%, quadratic ease-in-out
   - C: a single point at `s = 0.2` (quadratic 8%)
+  - D: monotone cubic Hermite between adjacent actions, using Fritsch-Carlson slopes at the
+    original points (zero at local extrema and at the run edges)
 - The chain `a → inserted points → b` is measured interval by interval
   (`|Δpos| / Δt`). If the peak exceeds the limit the segment is skipped, or - with
   **Adaptive** - replaced by a speed-capped curve that keeps both ends slow.
