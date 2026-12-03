@@ -4,7 +4,7 @@
 
     Rounds the curve between actions instead of moving existing ones: for every
     pair of adjacent selected actions a smooth curve is inserted between them.
-    Four schemes are available:
+    Two schemes are available:
 
         A (cosine S)      points spread evenly, position eased by
                           a.pos + (b.pos - a.pos) * (1 - cos(pi * s)) / 2
@@ -14,13 +14,10 @@
         C (ease-in)       a single point at 20% of the segment (quadratic 8%),
                           the rest runs straight to the end: rounded start,
                           sharp arrival.
-        D (through-points) monotone cubic (Fritsch-Carlson) across the whole
-                          selected chain: the curve passes through every original
-                          action with a continuous slope, so only real peaks and
-                          troughs (and the run edges) come to rest.
-
-    The direction buttons (slow up / fast down, fast up / slow down) reuse the
-    quadratic easing on one direction only; they are not part of the scheme list.
+        D (slow up)       eases upward segments like B; downward segments stay
+                          straight (fast).
+        E (slow down)     the opposite of D: downward segments eased, upward
+                          segments straight.
 
     The original actions keep their time and position; only new points are added,
     so the script never loses amplitude.
@@ -53,7 +50,7 @@
 SmoothWave = {
     maxSpeed = 600,    -- position units per second, measured after smoothing
     points = 2,        -- inserted points per segment
-    scheme = 1,        -- 1 = cosine S, 2 = quadratic at 20%/80%, 3 = ease-in at 20%, 4 = through-points
+    scheme = 1,        -- 1 = cosine S, 2 = quadratic at 20%/80%, 3 = ease-in at 20%
     adaptive = false,  -- soften the curve when the full S-curve would exceed the limit
     language = 1,      -- 1 = English, 2 = Chinese
 }
@@ -73,7 +70,6 @@ local STR = {
         schemeA = "A: Cosine S",
         schemeB = "B: Quadratic 20/80",
         schemeC = "C: Ease-in 20%",
-        schemeD = "D: Through-points",
         slowUpFastDown = "Slow up / fast down",
         fastUpSlowDown = "Fast up / slow down",
         adaptive = "Adaptive (as smooth as the limit allows)",
@@ -99,7 +95,6 @@ local STR = {
         schemeA = "A: 余弦 S",
         schemeB = "B: 二次 20/80",
         schemeC = "C: 单端缓入",
-        schemeD = "D: 贯穿式单调三次",
         slowUpFastDown = "缓上快下",
         fastUpSlowDown = "快上缓下",
         adaptive = "自适应(限速内尽量平滑)",
@@ -152,7 +147,7 @@ local function schemeFractions(addCount, scheme)
         fractions[1] = 0.2
         return fractions
     end
-    if scheme == 2 or scheme == 5 or scheme == 6 then
+    if scheme == 2 or scheme == 4 or scheme == 5 then
         if addCount == 1 then
             fractions[1] = 0.5
         else
@@ -168,12 +163,12 @@ local function schemeFractions(addCount, scheme)
     return fractions
 end
 
--- direction filter: slow-up eases only upward segments, slow-down only downward ones
+-- direction filter: D eases only upward segments, E only downward ones
 local function schemeApplies(scheme, a, b)
-    if scheme == 5 then
+    if scheme == 4 then
         return b.pos > a.pos
     end
-    if scheme == 6 then
+    if scheme == 5 then
         return b.pos < a.pos
     end
     return true
@@ -188,7 +183,7 @@ local function buildPoints(a, b, addCount, scheme)
     for k = 1, #fractions do
         local s = fractions[k]
         local f = s
-        if scheme == 2 or scheme == 3 or scheme == 5 or scheme == 6 then
+        if scheme == 2 or scheme == 3 or scheme == 4 or scheme == 5 then
             f = quadEase(s)
         else
             f = ease(s)
@@ -199,64 +194,6 @@ local function buildPoints(a, b, addCount, scheme)
         }
     end
     return points
-end
-
--- scheme D: cubic Hermite between a and b with slopes mA / mB in positions per second
-local function buildHermitePoints(a, b, addCount, mA, mB)
-    local dt = b.at - a.at
-    local y0, y1 = a.pos, b.pos
-    local points = {}
-    for k = 1, addCount do
-        local s = k / (addCount + 1)
-        local s2, s3 = s * s, s * s * s
-        local h00 = 2 * s3 - 3 * s2 + 1
-        local h10 = s3 - 2 * s2 + s
-        local h01 = -2 * s3 + 3 * s2
-        local h11 = s3 - s2
-        local pos = h00 * y0 + h10 * mA * dt + h01 * y1 + h11 * mB * dt
-        points[k] = { at = a.at + dt * s, pos = math.floor(pos + 0.5) }
-    end
-    return points
-end
-
--- Fritsch-Carlson slopes (positions per second) for every point of each maximal
--- run of consecutive selected actions. Run edges get slope 0 so the curve joins
--- the untouched neighbours smoothly; local peaks and troughs get slope 0 too.
-local function monotoneSlopes(list, n, selected)
-    local slopes = {}
-    local i = 1
-    while i <= n do
-        if selected[i] then
-            local runStart = i
-            local runEnd = i
-            while runEnd < n and selected[runEnd + 1] and list[runEnd + 1].at > list[runEnd].at do
-                runEnd = runEnd + 1
-            end
-            local count = runEnd - runStart + 1
-            if count >= 2 then
-                local d = {}
-                for t = runStart, runEnd - 1 do
-                    d[t] = (list[t + 1].pos - list[t].pos) / (list[t + 1].at - list[t].at)
-                end
-                slopes[runStart] = 0
-                slopes[runEnd] = 0
-                for t = runStart + 1, runEnd - 1 do
-                    local d1, d2 = d[t - 1], d[t]
-                    if d1 * d2 <= 0 then
-                        slopes[t] = 0
-                    else
-                        local m = (d1 + d2) / 2
-                        local lim = 3 * math.min(math.abs(d1), math.abs(d2))
-                        slopes[t] = math.max(-lim, math.min(lim, m))
-                    end
-                end
-            end
-            i = runEnd + 1
-        else
-            i = i + 1
-        end
-    end
-    return slopes
 end
 
 -- plain value snapshot: actions[i] is a reference into the container, and
@@ -451,28 +388,13 @@ end
 
 -- decides what to do with one selected pair.
 -- returns kind ("ok" / "flat" / "skip"), points, adaptive flag, resulting speed
-local function planSegment(a, b, addCount, maxSpeed, adaptive, scheme, mA, mB)
+local function planSegment(a, b, addCount, maxSpeed, adaptive, scheme)
     if math.floor(a.pos + 0.5) == math.floor(b.pos + 0.5) then
         return "flat"
     end
 
     if not schemeApplies(scheme, a, b) then
         return "none"
-    end
-
-    if scheme == 4 then
-        local points = buildHermitePoints(a, b, addCount, mA or 0, mB or 0)
-        local speed = chainMaxSpeed(a, points, b)
-        if speed <= maxSpeed then
-            return "ok", points, false, speed
-        end
-        if adaptive then
-            local fitted = fitIntoSpeedLimit(a, b, points, maxSpeed)
-            if fitted ~= nil then
-                return "ok", fitted, false, chainMaxSpeed(a, fitted, b)
-            end
-        end
-        return "skip", nil, false, speed
     end
 
     local points, speed = evaluateSegment(a, b, addCount, scheme)
@@ -501,6 +423,18 @@ local function planSegment(a, b, addCount, maxSpeed, adaptive, scheme, mA, mB)
     return "skip", nil, false, speed
 end
 
+local function forEachSelectedPair(list, n, selected, fn)
+    for i = 1, n - 1 do
+        if selected[i] and selected[i + 1] then
+            local a = list[i]
+            local b = list[i + 1]
+            if b.at > a.at then
+                fn(a, b)
+            end
+        end
+    end
+end
+
 function SmoothWave.measure()
     local t = T()
     local script = getScript()
@@ -522,32 +456,18 @@ function SmoothWave.measure()
     end
 
     local addCount = math.max(1, math.min(64, math.floor(SmoothWave.points)))
-    local scheme = math.max(1, math.min(4, SmoothWave.scheme or 1))
-    local slopes = nil
-    if scheme == 4 then
-        slopes = monotoneSlopes(list, n, selected)
-    end
+    local scheme = math.max(1, math.min(3, SmoothWave.scheme or 1))
     local maxSpeed = 0
     local pairs = 0
-    for i = 1, n - 1 do
-        if selected[i] and selected[i + 1] then
-            local a, b = list[i], list[i + 1]
-            if b.at > a.at and math.floor(a.pos + 0.5) ~= math.floor(b.pos + 0.5) and schemeApplies(scheme, a, b) then
-                local speed
-                if scheme == 4 then
-                    local points = buildHermitePoints(a, b, addCount, slopes[i] or 0, slopes[i + 1] or 0)
-                    speed = chainMaxSpeed(a, points, b)
-                else
-                    local _, measured = evaluateSegment(a, b, addCount, scheme)
-                    speed = measured
-                end
-                pairs = pairs + 1
-                if speed > maxSpeed then
-                    maxSpeed = speed
-                end
+    forEachSelectedPair(list, n, selected, function(a, b)
+        if math.floor(a.pos + 0.5) ~= math.floor(b.pos + 0.5) and schemeApplies(scheme, a, b) then
+            local _, speed = evaluateSegment(a, b, addCount, scheme)
+            pairs = pairs + 1
+            if speed > maxSpeed then
+                maxSpeed = speed
             end
         end
-    end
+    end)
 
     if pairs == 0 then
         state.status = t.needSelection
@@ -582,11 +502,7 @@ function SmoothWave.run(schemeOverride)
     local addCount = math.max(1, math.min(64, math.floor(SmoothWave.points)))
     local maxSpeed = SmoothWave.maxSpeed
     local adaptive = SmoothWave.adaptive and true or false
-    local scheme = schemeOverride or math.max(1, math.min(4, SmoothWave.scheme or 1))
-    local slopes = nil
-    if scheme == 4 then
-        slopes = monotoneSlopes(list, n, selected)
-    end
+    local scheme = schemeOverride or math.max(1, math.min(3, SmoothWave.scheme or 1))
 
     local usedMs = {}
     for i = 1, n do
@@ -604,8 +520,7 @@ function SmoothWave.run(schemeOverride)
             local a = list[i]
             local b = list[i + 1]
             if b.at > a.at then
-                local kind, points, adapted = planSegment(a, b, addCount, maxSpeed, adaptive, scheme,
-                    slopes and slopes[i], slopes and slopes[i + 1])
+                local kind, points, adapted = planSegment(a, b, addCount, maxSpeed, adaptive, scheme)
                 if kind == "flat" then
                     flatSkipped = flatSkipped + 1
                 elseif kind == "skip" then
@@ -671,8 +586,8 @@ function gui()
     SmoothWave.maxSpeed = math.max(1, math.min(100000, speed))
 
     local scheme = ofs.Combo(t.scheme .. "##scheme", SmoothWave.scheme,
-        { t.schemeA, t.schemeB, t.schemeC, t.schemeD })
-    SmoothWave.scheme = math.max(1, math.min(4, scheme or 1))
+        { t.schemeA, t.schemeB, t.schemeC })
+    SmoothWave.scheme = math.max(1, math.min(3, scheme or 1))
 
     ofs.BeginDisabled(SmoothWave.scheme == 3)
     local points = ofs.DragInt(t.points .. "##points", SmoothWave.points, 1)
@@ -693,11 +608,11 @@ function gui()
 
     ofs.Separator()
     if ofs.Button(t.slowUpFastDown .. "##dirUp") then
-        SmoothWave.run(5)
+        SmoothWave.run(4)
     end
     ofs.SameLine()
     if ofs.Button(t.fastUpSlowDown .. "##dirDown") then
-        SmoothWave.run(6)
+        SmoothWave.run(5)
     end
 
     ofs.Separator()
