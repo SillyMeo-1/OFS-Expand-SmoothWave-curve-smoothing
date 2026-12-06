@@ -1,5 +1,7 @@
 # [OFS Expand] SmoothWave – curve smoothing
 
+English | [简体中文](README_zh.md)
+
 A **Lua extension plugin for OpenFunscripter 3.x** that rounds the curve between actions
 by **inserting new points only**. Existing actions keep their time and position, so the
 script never loses amplitude or timing - you can smooth a section without rewriting it.
@@ -14,14 +16,21 @@ script never loses amplitude or timing - you can smooth a section without rewrit
   to create (including the inserted points and their integer rounding), not on the straight
   line before it. Segments that would exceed the limit are left untouched.
 - **Adaptive mode** (optional) – when the full curve would be too fast, the inserted points
-  are arranged to stay as round as the limit allows: slow at both ends, cruising at the
-  limit in the middle. Straight-over-limit segments are still skipped, since adding points
-  cannot make them slower.
-- **Flat segments are skipped** – if two adjacent selected actions have the same position,
-  nothing happens: there is no curve to round, and the script is not filled with useless
-  points. The status line counts them as `flat`.
+  are softened to stay as round as the limit allows:
+  - Scheme A uses a symmetric clipped-sine velocity profile (slow at both ends, cruising at
+    the limit in the middle, guaranteed to stay within endpoints and `[0, 100]`).
+  - Schemes B / C keep their own timing layout (20%/80% or single point at 20%) and blend
+    toward the straight line until every interval fits within the limit.
+  - Straight-over-limit segments are still skipped, since adding points cannot make them slower.
+- **Flat & crowded segments are handled cleanly** – flat segments (same position at both
+  ends) are skipped (`flat`), and ultra-short segments whose points would collide on the same
+  millisecond are skipped (`too short`) instead of inserting duplicate timestamps.
 - **Selection driven** – only the selected actions are processed. Press `Ctrl+Z` to undo a
   whole smoothing run.
+- **Keybindings** – exposes `binding.smooth`, `binding.measure`, `binding.slowUpFastDown`,
+  and `binding.fastUpSlowDown` under OFS **Options → Keys**.
+- **Settings persistence** – parameters and language preference are automatically saved to
+  `settings.ini` inside the extension folder and restored on OFS startup.
 - **Bilingual UI** – English by default, Chinese selectable in the window.
 - **No dependencies** – pure Lua, works offline inside OFS.
 
@@ -73,7 +82,7 @@ Then in OFS open **Extensions → SmoothWave → Enabled**, and **Show window**.
 3. Optionally press **Measure smoothed speed** - it shows the peak speed the curve would
    need.
 4. Press **Smooth**. The status line reports how many points were inserted, how many
-   segments were processed, and how many were over the limit / flat.
+   segments were processed, and how many were over the limit / flat / softened.
 5. Press `Ctrl+Z` to undo the whole run.
 
 ## How it works
@@ -81,13 +90,13 @@ Then in OFS open **Extensions → SmoothWave → Enabled**, and **Show window**.
 For every pair of adjacent selected actions `(a, b)`:
 
 - If both endpoints have the same position, the segment is skipped (`flat`).
-- Otherwise `N` points are inserted between them:
+- Otherwise `N` points are inserted between them (clamped within endpoint bounds and `[0, 100]`):
   - A: `s = k/(N+1)`, `position = a + (b-a) * (1 - cos(pi*s)) / 2`
   - B: `s` spread over 20%–80%, quadratic ease-in-out
   - C: a single point at `s = 0.2` (quadratic 8%)
 - The chain `a → inserted points → b` is measured interval by interval
   (`|Δpos| / Δt`). If the peak exceeds the limit the segment is skipped, or - with
-  **Adaptive** - replaced by a speed-capped curve that keeps both ends slow.
+  **Adaptive** - replaced by a speed-capped curve that stays as smooth as the limit permits.
 - The result is committed through `script:commit()`, which is why `Ctrl+Z` works.
 
 Original actions are never modified: the extension only appends points.
@@ -97,9 +106,23 @@ Original actions are never modified: the extension only appends points.
 - Start with a small range, press **Measure smoothed speed**, then Smooth.
 - Two points per segment is the sweet spot.
 - If many segments get skipped, raise the max speed or enable **Adaptive**.
+- Bind `binding.smooth` / `binding.measure` in **Options → Keys** for faster workflow.
 - The status line at the bottom of the window always shows what the last run did.
 
 ## Compatibility
 
 - OpenFunscripter 3.x (extension API).
 - Windows (the install script uses `%APPDATA%`; the extension itself is plain Lua).
+
+## Development & Testing
+
+`test_smoothwave.py` loads the real `main.lua` via `lupa` with a mock `ofs` API:
+
+```bash
+pip install lupa
+python test_smoothwave.py
+```
+
+## License
+
+[MIT License](LICENSE)

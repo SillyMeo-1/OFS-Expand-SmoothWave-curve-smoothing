@@ -1,3 +1,10 @@
 ﻿*.bak
-Thumbs.db
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+settings.ini
 .DS_Store
+Thumbs.db
